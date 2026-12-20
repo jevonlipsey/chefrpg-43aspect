@@ -40,7 +40,7 @@ class Program
     static MethodReference camGetDepth;
     static MethodReference rectGetX, rectGetY, rectGetWidth, rectGetHeight;
     static MethodReference timeGetFrameCount;
-    static MethodReference mathfRoundToInt;
+    static MethodReference mathfRoundToInt, mathfMin = null!;
 
     // the patcher keeps its working refs in statics. the browser host calls PatchApi.Patch
     // repeatedly in one process, so nothing from a previous module may leak into the next.
@@ -52,7 +52,7 @@ class Program
         diagAppPath = diagConcatSS = diagConcatOO = diagAppendAllText = null;
         objGetName = camGetPixelRect = camGetOrthoSize = camGetTargetTexture = camGetDepth = null;
         rectGetX = rectGetY = rectGetWidth = rectGetHeight = null;
-        timeGetFrameCount = mathfRoundToInt = null;
+        timeGetFrameCount = mathfRoundToInt = mathfMin = null!;
     }
 
     // exit codes: 0 patched and verified (output written), 1 verify failed or any other
@@ -373,6 +373,7 @@ class Program
         rectGetHeight = Method(rect, "get_height", ts.Single, true);
         timeGetFrameCount = Method(time, "get_frameCount", ts.Int32, false);
         mathfRoundToInt = Method(mathf, "RoundToInt", ts.Int32, false, ts.Single);
+        mathfMin = Method(mathf, "Min", ts.Single, false, ts.Single, ts.Single);
 
         v2TypeRef = v2;
         v2FieldX = Field(v2, "x", ts.Single);
@@ -654,31 +655,31 @@ class Program
             return;
         }
 
-        // actual view = the largest 4:3 rect inside the screen, height-preferring,
-        // matching the pixel-perfect camera's aspect-fit blit
+        // fit the same 4:3 rect as the pixel-perfect camera: scale = min(w/4, h/3)
         getActual.Body.Instructions.Clear();
         getActual.Body.Variables.Clear();
-        var v0 = new VariableDefinition(v2Type);
-        getActual.Body.Variables.Add(v0);
+        var scale = new VariableDefinition(module.TypeSystem.Single);
+        getActual.Body.Variables.Add(scale);
         var il = getActual.Body.GetILProcessor();
-        var aRet = Instruction.Create(OpCodes.Ldloc, v0);
-        var aEnd = Instruction.Create(OpCodes.Ret);
         foreach (var ins in new List<Instruction>
         {
-            // width = Screen.height * 4/3, height = Screen.height
+            Instruction.Create(OpCodes.Call, screenGetWidth), Instruction.Create(OpCodes.Conv_R4),
+            Instruction.Create(OpCodes.Ldc_R4, 4f), Instruction.Create(OpCodes.Div),
             Instruction.Create(OpCodes.Call, screenGetHeight), Instruction.Create(OpCodes.Conv_R4),
             Instruction.Create(OpCodes.Ldc_R4, 3f), Instruction.Create(OpCodes.Div),
+            Instruction.Create(OpCodes.Call, mathfMin),
+            Instruction.Create(OpCodes.Stloc, scale),
+            Instruction.Create(OpCodes.Ldloc, scale),
             Instruction.Create(OpCodes.Ldc_R4, 4f), Instruction.Create(OpCodes.Mul),
-            Instruction.Create(OpCodes.Call, screenGetHeight), Instruction.Create(OpCodes.Conv_R4),
+            Instruction.Create(OpCodes.Ldloc, scale),
+            Instruction.Create(OpCodes.Ldc_R4, 3f), Instruction.Create(OpCodes.Mul),
             Instruction.Create(OpCodes.Newobj, v2Ctor),
-            Instruction.Create(OpCodes.Stloc, v0),
-            aRet,
-            aEnd,
+            Instruction.Create(OpCodes.Ret),
         })
         {
             il.Append(ins);
         }
-        Console.WriteLine("    [OK] Formulas.GetActualScreenSize -> (Screen.height*4/3, Screen.height)");
+        Console.WriteLine("    [OK] Formulas.GetActualScreenSize -> largest 4:3 view inside the screen");
 
         // the original locate/corner math letterboxed a 16:9 view inside the
         // screen (with a dead integer-division aspect compare). the world camera

@@ -38,6 +38,9 @@ public sealed class Simulator
         new("fullhd 1920x1080 (16:9)", 1920, 1080, 1920, 1080),
         new("ultrawide 3440x1440 (21:9)", 3440, 1440, 3440, 1440),
         new("4:3 1024x768", 1024, 768, 1024, 768),
+        new("fold 1968x2160", 1968, 2160, 1968, 2184),
+        new("fold 1968x2184", 1968, 2184, 1968, 2184),
+        new("fold 2184x1968", 2184, 1968, 2184, 1968),
     };
 
     public void Run()
@@ -96,8 +99,8 @@ public sealed class Simulator
             $"{tag}: LetterBoxer and pixel-perfect agree within 1px");
         checks.Check(ppc.X >= 0 && ppc.Y >= 0 && ppc.X + ppc.FinalW <= c.W + 0.001 && ppc.Y + ppc.FinalH <= c.H + 0.001,
             $"{tag}: view rect lies inside the screen");
-        checks.Check(Math.Abs(ppc.TopBar) <= 0.5 && Math.Abs(ppc.BottomBar) <= 0.5,
-            $"{tag}: no top/bottom cinematic bar over the 4:3 view");
+        checks.Check(Math.Abs(ppc.TopBar - lbY) <= 0.5 && Math.Abs(ppc.BottomBar - lbY) <= 0.5,
+            $"{tag}: top and bottom bars match the fitted 4:3 view");
         checks.Check(Math.Abs(lbX - ppc.X) <= 1.001 && Math.Abs(lbY - ppc.Y) <= 1.001,
             $"{tag}: centered at the same origin");
         checks.Check(ppc.OrthoSize > 0, $"{tag}: orthographic size positive ({ppc.OrthoSize:F4})");
@@ -144,9 +147,10 @@ public sealed class Simulator
         var formulas = FormulaMap(c.W, c.H);
         checks.Check(Math.Abs(formulas.cornerX - run.ViewLeft) <= 1.0,
             $"{tag}: Formulas corner offset matches the 4:3 view left edge");
-        checks.Check(Math.Abs(formulas.cornerY) <= 0.001,
-            $"{tag}: Formulas has no vertical offset on a wide screen");
-        checks.Check(formulas.MapsViewEdges(run.ViewLeft, run.ViewRight),
+        var view = PixelPerfect(c.W, c.H, 640, 480);
+        checks.Check(Math.Abs(formulas.cornerY - view.BottomBar) <= 0.001,
+            $"{tag}: Formulas vertical offset matches the camera ({view.BottomBar}px)");
+        checks.Check(formulas.MapsViewEdges(run.ViewLeft, run.ViewRight, view.BottomBar, c.H - view.TopBar),
             $"{tag}: Formulas maps the 4:3 view edges onto the design frame");
     }
 
@@ -253,9 +257,7 @@ public sealed class Simulator
             (h - finalH) / 2.0, (h - finalH) / 2.0);
     }
 
-    // mirrors the patched Formulas il exactly: GetActualScreenSize returns
-    // (h*4/3, h); LocateScreenPosition subtracts the pillar offset on wide screens
-    // and the letterbox offset on narrow ones; GetCornerOffset returns that offset.
+    // mirror the fitted 4:3 size and the pillar or letterbox offset in Formulas
     private static FormulaResult FormulaMap(int w, int h) => new(w, h);
 
     private sealed record LetterBox(double x, double y, double width, double height);
@@ -266,36 +268,25 @@ public sealed class Simulator
     {
         private const double LIMIT = 4.0 / 3.0 + 1e-6;
 
-        private readonly int w, h;
+        private readonly double actualW, actualH;
 
         public double cornerX { get; }
         public double cornerY { get; }
 
         public FormulaResult(int w, int h)
         {
-            this.w = w;
-            this.h = h;
-            double actualW = ActualW();
+            double scale = Math.Min(w / 4.0, h / 3.0);
+            actualW = 4 * scale;
+            actualH = 3 * scale;
             bool narrow = (double)w / h < LIMIT;
             cornerX = narrow ? 0 : (w - actualW) / 2;
-            cornerY = narrow ? (h - h) / 2 : 0;
+            cornerY = narrow ? (h - actualH) / 2 : 0;
         }
 
-        private double ActualW() => h * 4.0 / 3.0;
-
-        public double LocateX(double x)
+        public bool MapsViewEdges(double left, double right, double bottom, double top)
         {
-            if ((double)w / h > LIMIT) x -= (w - ActualW()) / 2;
-            return x;
-        }
-
-        public bool MapsViewEdges(double viewLeft, double viewRight)
-        {
-            double left = LocateX(viewLeft);
-            double right = LocateX(viewRight);
-            if ((double)w / h > LIMIT)
-                return Math.Abs(left) <= 1e-6 && Math.Abs(right - ActualW()) <= 1e-6;
-            return Math.Abs(left - viewLeft) <= 1e-6 && Math.Abs(right - viewRight) <= 1e-6;
+            return Math.Abs(left - cornerX) <= 1e-6 && Math.Abs(right - cornerX - actualW) <= 1e-6
+                && Math.Abs(bottom - cornerY) <= 1e-6 && Math.Abs(top - cornerY - actualH) <= 1e-6;
         }
     }
 

@@ -215,10 +215,11 @@ public sealed class SemanticVerifier
             return;
         }
 
-        checks.Check(actual.Body.Instructions.Count(i => IsCall(i, "Screen", "get_height", 0)) == 2,
-            "GetActualScreenSize derives width and height from Screen.height");
-        checks.Check(!actual.Body.Instructions.Any(i => IsCall(i, "Screen", "get_width", 0)),
-            "GetActualScreenSize no longer trusts Screen.width");
+        checks.Check(actual.Body.Instructions.Any(i => IsCall(i, "Screen", "get_width", 0)) &&
+                     actual.Body.Instructions.Any(i => IsCall(i, "Screen", "get_height", 0)),
+            "GetActualScreenSize reads both screen dimensions");
+        checks.Check(actual.Body.Instructions.Any(i => IsCall(i, "Mathf", "Min", 2)),
+            "GetActualScreenSize uses the smaller scale to fit the view");
         var actualFloats = FloatConstants(actual).ToList();
         checks.Check(actualFloats.Any(v => Near(v, 4f)) && actualFloats.Any(v => Near(v, 3f)),
             "GetActualScreenSize uses the 4/3 ratio");
