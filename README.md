@@ -86,10 +86,10 @@ covers the whole screen) from a game-side one.
    shows only 4:3 sizes that fit the display (at most the picker's 10 buttons).
    The settings panel hides the Windowed button on the Mac player (`Application.platform == 1`),
    so the windowed path is exercised on Windows/Wine builds.
-6. **`Formulas`** — `GetActualScreenSize()` now returns the largest 4:3 rect inside the screen
-   (`Screen.height*4/3, Screen.height`), and `LocateScreenPosition()` / `GetCornerOffset()` remap
-   positions into that view (the original 16:9 math had a dead integer-division aspect compare).
-   Without this, the virtual cursor and HUD tooltips anchor to the pillars.
+6. **`Formulas`** — `GetActualScreenSize()` returns the largest 4:3 rect inside the screen.
+   `LocateScreenPosition()` and `GetCornerOffset()` account for the side bars on wider screens
+   and the top and bottom bars on narrower screens so the virtual cursor and HUD tooltips
+   align with the camera.
 7. **Tooltips / dialogue / `UILineRenderer`** — hardcoded `9f/16f` and `1.7777778f`
    aspect literals become `3f/4f` / `4f/3f`.
 8. **UI containment** — `ChefRPG43SafeArea` (injected from the embedded `SafeHelper.dll`, run from
